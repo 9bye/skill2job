@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { initStorage, isUniqueError, q, transaction } from './storage.mjs';
 import { nextStates, withdrawable } from './public/recruiting.js';
-import { sampleJobs } from './catalog.mjs';
+import { sampleJobs, sampleJobRows } from './catalog.mjs';
+import { vacancySources } from './vacancy-sources.mjs';
+import { companyDirectory } from './company-directory.mjs';
 import { categories, cities, formats } from './public/options.js';
 
 const root = import.meta.dirname;
@@ -32,6 +34,16 @@ const publicUser = async user => user && ({
 });
 const publicJob = ({ owner_id, ...job }) => ({ ...job, demoListing: !owner_id });
 const externalVacancy = record => ({ ...record, external:true });
+const catalogOnly = Boolean(process.env.VERCEL && !process.env.SKILL2JOB_DB_URL);
+const catalogUnavailable = 'Жеке кабинет қазір қолжетімсіз. Бос орындарды тіркелмей қарай аласыз.';
+const bundledJobs = catalogOnly ? sampleJobRows() : [];
+const bundledExternalJobs = catalogOnly ? vacancySources.map(externalVacancy)
+  .sort((a, b) => b.published - a.published || a.id.localeCompare(b.id)) : [];
+const bundledStats = catalogOnly ? {
+  verified:bundledJobs.filter(job => ['verified','platinum'].includes(job.audit)).length,
+  escrow:bundledJobs.filter(job => job.audit === 'sandbox').length,
+  blocked:0,
+} : null;
 
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
@@ -160,7 +172,8 @@ async function searchCompanyDirectory(url) {
   const sector = clean(url.searchParams.get('sector')).slice(0,80);
   const fold = value => value.normalize('NFKC').toLocaleLowerCase('kk-KZ');
   const terms = fold(query).split(/\s+/).filter(Boolean);
-  const records = await q('SELECT code,name,sector,city,website,source,aliases,source_date FROM company_directory').all();
+  const records = catalogOnly ? companyDirectory.map(company => ({ ...company, source_date:'2026-12-11' })) :
+    await q('SELECT code,name,sector,city,website,source,aliases,source_date FROM company_directory').all();
   const compare = new Intl.Collator('kk-KZ').compare;
   const sectors = [...new Set(records.map(company => company.sector))].sort(compare);
   const companies = records.filter(company =>
@@ -178,6 +191,16 @@ async function findJob(id, user, includeClosedApplication = false) {
     await q('SELECT 1 FROM applications WHERE user_id = ? AND job_id = ?').get(user.id, id);
   if (!application) fail(404, 'Бос орын табылмады немесе жабылған.');
   return job;
+}
+
+async function readListing(id, user) {
+  if (catalogOnly) {
+    const job = bundledExternalJobs.find(item => item.id === id) ?? bundledJobs.find(item => item.id === id);
+    if (!job) fail(404, 'Бос орын табылмады немесе жабылған.');
+    return job;
+  }
+  const external = await q('SELECT * FROM external_vacancies WHERE id = ?').get(id);
+  return external ? externalVacancy(external) : findJob(id, user, true);
 }
 
 async function ownedJob(id, user) {
@@ -473,11 +496,13 @@ function changeApplication(id, user, action, data) {
 async function api(req, res, url) {
   const path = url.pathname;
   const method = req.method;
-  const user = await signedIn(req);
+  const user = catalogOnly ? null : await signedIn(req);
 
   if (method === 'GET') {
     if (path === '/api/me') return { user: await publicUser(user) || null };
-    if (path === '/api/jobs') return {
+    if (path === '/api/jobs') return catalogOnly ? {
+      jobs:bundledJobs.map(publicJob), externalJobs:bundledExternalJobs, saved:[], stats:bundledStats, catalogOnly,
+    } : {
       jobs: (await q("SELECT * FROM jobs WHERE state = 'published' ORDER BY (owner_id IS NULL), created DESC").all()).map(publicJob),
       externalJobs: (await q('SELECT * FROM external_vacancies ORDER BY published DESC, id').all()).map(externalVacancy),
       saved: user?.role === 'candidate' ? (await q('SELECT job_id FROM saved WHERE user_id = ?').all(user.id)).map(row => row.job_id) : [],
@@ -496,9 +521,8 @@ async function api(req, res, url) {
     if (path === '/api/company-directory') return await searchCompanyDirectory(url);
     const jobPath = path.match(/^\/api\/jobs\/([a-z0-9-]+)$/);
     if (jobPath) {
-      const external = await q('SELECT * FROM external_vacancies WHERE id = ?').get(jobPath[1]);
-      if (external) return { job:externalVacancy(external), application:null, accepting:false };
-      const job = await findJob(jobPath[1], user, true);
+      const job = await readListing(jobPath[1], user);
+      if (job.external || catalogOnly) return { job:job.external ? job : publicJob(job), application:null, accepting:false, catalogOnly };
       const application = user?.role === 'candidate' ?
         await q('SELECT id, state FROM applications WHERE user_id = ? AND job_id = ?').get(user.id, job.id) : null;
       return { job:job.owner_id === user?.id ? await editableJob(job) : publicJob(job), application,
@@ -520,6 +544,7 @@ async function api(req, res, url) {
   }
 
   if (method !== 'POST') fail(404, 'Бет табылмады.');
+  if (catalogOnly && ['/api/register','/api/login'].includes(path)) fail(503, catalogUnavailable);
   const data = await body(req);
   const ip = process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress : req.socket.remoteAddress;
   if (path === '/api/register') {
@@ -572,7 +597,8 @@ async function api(req, res, url) {
   if (path === '/api/bin') {
     const bin = clean(data.bin);
     if (!/^\d{12}$/.test(bin)) fail(400, 'БСН-ның 12 цифрын енгізіңіз.');
-    const jobs = await q("SELECT * FROM jobs WHERE bin = ? AND state = 'published' ORDER BY checked DESC").all(bin);
+    const jobs = catalogOnly ? bundledJobs.filter(job => job.bin === bin) :
+      await q("SELECT * FROM jobs WHERE bin = ? AND state = 'published' ORDER BY checked DESC").all(bin);
     return { jobs: jobs.map(publicJob) };
   }
 
@@ -756,7 +782,8 @@ export async function handleRequest(req, res) {
       let title = pageTitles[route];
       if (jobId) {
         try {
-          title = (await q('SELECT title FROM external_vacancies WHERE id = ?').get(jobId))?.title ?? (await findJob(jobId,await signedIn(req),true)).title;
+          const user = catalogOnly ? null : await signedIn(req);
+          title = (await readListing(jobId, user)).title;
         } catch (error) {
           if (error.status === 404) return sendNotFound(req,res);
           throw error;

@@ -4,7 +4,8 @@ import { appStates, nextStates, withdrawable } from './recruiting.js';
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const emptyFilters = () => ({ query:'', category:'', city:'', audit:'', sector:'' });
-const state = { user: null, jobs: [], saved: new Set(), stats: {}, filters:emptyFilters(), mode: 'jobs', pending: null };
+const state = { user:null, jobs:[], saved:new Set(), stats:{}, filters:emptyFilters(), mode:'jobs', pending:null, catalogOnly:false, jobsUnavailable:false };
+const catalogNotice = 'Бос орындарды тіркелмей қарай аласыз. Жеке кабинет қазір қолжетімсіз.';
 const icons = {
   home:'<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
   search:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
@@ -96,6 +97,8 @@ async function loadJobs() {
   state.jobs = [...live, ...payload.externalJobs, ...demo];
   state.saved = new Set(payload.saved);
   state.stats = payload.stats;
+  state.catalogOnly = payload.catalogOnly === true;
+  state.jobsUnavailable = false;
 }
 
 function updateCounters() {
@@ -228,7 +231,7 @@ function card(job) {
     : `${job.demoListing ? badgeState('Сынақ','pending') : ''}${badge(job)}`;
   return `<article class="job-card"${job.external ? ' data-external-job' : ''}><div class="job-top">
     <span class="company-icon ${job.external ? 'blue' : escape(job.color)}" aria-hidden="true">${escape(job.initials ?? job.company[0])}</span>
-    <div class="company-name">${escape(job.company)}</div>${job.external ? '' : saveButton(job)}</div>
+    <div class="company-name">${escape(job.company)}</div>${job.external || state.catalogOnly ? '' : saveButton(job)}</div>
     <h3><a href="${href}" data-nav>${escape(job.title)}</a></h3>
     <div class="salary${job.minimum == null && job.maximum == null ? ' salary-undisclosed' : ''}">${salary(job)}</div>
     <div class="job-meta">${icon('pin')}<span>${escape(optionLabel(job.city))}</span>${job.format ? `<span>·</span><span>${escape(optionLabel(job.format))}</span>` : ''}${score === null ? '' : `<span>·</span><span>${score}% сәйкестік</span>`}</div>
@@ -292,6 +295,7 @@ function filteredJobs() {
   });
 }
 function jobsList() {
+  if (state.jobsUnavailable) return empty('Бос орындар жүктелмеді', 'Тізімді қайта жүктеп көріңіз.', 'help', btn('Қайта жүктеу','retry-jobs','','secondary'));
   const jobs = filteredJobs();
   const limited = location.pathname === '/' ? jobs.slice(0, 6) : jobs;
   return limited.length ? `<div class="job-grid">${limited.map(card).join('')}</div>` :
@@ -308,6 +312,7 @@ function catalog(home) {
         `<h2 id="vacancy-title" hidden>Бос орындар</h2><form class="search-bar completed" data-form="search">${icon('search')}
           <input name="query" aria-label="${'Бос орындарды іздеу'}" placeholder="${'Лауазым, дағды немесе компания'}" value="${escape(state.filters.query)}" type="search" maxlength="120">
           <button type="submit" class="btn">Табу</button></form><div class="spaced"></div>`}
+      ${state.catalogOnly ? `<p class="banner-note">${catalogNotice}</p>` : ''}
       <div class="filters">
         <div class="chips" role="group" aria-label="Мамандық бағыттары">${['',...categories].map(category => `<button type="button"
            class="chip${state.filters.category === category ? ' on' : ''}" aria-pressed="${state.filters.category === category}"
@@ -337,7 +342,7 @@ function refreshResults() {
   });
 }
 
-function detail({ job, application, accepting }) {
+function detail({ job, application, accepting, catalogOnly }) {
   if (job.external) return externalJobDetail(job);
   const match = jobSkills(job).percentage;
   const candidateAction = state.user?.role !== 'employer';
@@ -350,7 +355,7 @@ function detail({ job, application, accepting }) {
         <h2>Бос орын туралы</h2><p class="small muted">Жұмыс орындарының саны · ${job.openings}</p>
         <div class="prose">${escape(job.description)}</div><div class="spaced">${tags(job)}</div>
         ${match === null ? '' : `<div class="banner-note">${'Дағдылардың сәйкестігі'} · <strong>${match}%</strong></div>`}
-        ${candidateAction && job.state === 'published' ? `<div class="actions spaced">
+        ${catalogOnly ? `<p class="banner-note spaced">${catalogNotice}</p>` : candidateAction && job.state === 'published' ? `<div class="actions spaced">
           ${application ? btn('Өтінім деректері','application-details','file','secondary',`data-id="${escape(application.id)}"`) :
             accepting ? btn('Өтінім беру','apply','arrow','',`data-id="${id}"`) : badgeState('Барлық орын толды','closed')}
           ${btn('ЖИ сұхбаты','interview','spark','secondary',`data-id="${id}"`)}${saveButton(job)}
@@ -877,6 +882,7 @@ function dialog(title, contents, { caption = '' } = {}) {
 }
 
 function auth(mode = 'login', role = 'candidate') {
+  if (state.catalogOnly) return notify(catalogNotice);
   const register = mode === 'register';
   const toggle = `<div class="login-segment" role="group" aria-label="Әрекет">
     <button type="button" class="${register ? '' : 'on'}" aria-pressed="${!register}" data-action="auth" data-mode="login" data-role="${role}">Кіру</button>
@@ -1030,6 +1036,9 @@ async function action(button) {
     refreshResults();
   } else if (name === 'reset') {
     state.filters = emptyFilters();
+    await render();
+  } else if (name === 'retry-jobs') {
+    await loadJobs();
     await render();
   } else if (name === 'example-bin') {
     const form = button.closest('form');
@@ -1321,9 +1330,12 @@ setInterval(() => {
 }, 5000);
 
 try {
-  const [account] = await Promise.all([api('/me'),loadJobs()]);
+  const [account] = await Promise.all([
+    api('/me').catch(() => ({ user:null })),
+    loadJobs().catch(() => { state.jobsUnavailable = true; }),
+  ]);
   state.user = account.user;
-  await refreshNotices();
+  await refreshNotices().catch(() => {});
   await render();
 } catch (error) {
   shell();

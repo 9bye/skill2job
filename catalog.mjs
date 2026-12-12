@@ -42,3 +42,13 @@ export const sampleJobs = [
     description: 'Автоматтандыру сервисіне API әзірлеп, оны басқа жүйелермен біріктіріңіз. Команда түсінікті архитектураны, тексеруге ыңғайлы кодты және техникалық шешімдерді бірге талқылауды бағалайды.',
   },
 ];
+
+export function sampleJobRows(now = Date.now()) {
+  return sampleJobs.map((job, index) => {
+    const created = now - index * 3600000;
+    return {
+      ...job, owner_id:null, state:'published', openings:1, created, checked:created,
+      deposit:job.audit === 'sandbox' ? Math.round(job.maximum * .2) : 0,
+    };
+  });
+}

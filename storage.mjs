@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate, migrations, migrationSeeds } from './database.mjs';
-import { sampleJobs } from './catalog.mjs';
+import { sampleJobRows } from './catalog.mjs';
 
 const seedSql = `INSERT INTO jobs
   (id, company, initials, bin, title, city, format, category, minimum, maximum, skills, color, description, audit, state, created, checked, deposit)
@@ -14,13 +14,10 @@ const seedSql = `INSERT INTO jobs
   )`;
 
 function catalogStatements() {
-  const now = Date.now();
-  return sampleJobs.map((job, index) => {
-    const created = now - index * 3600000;
-    return { sql:seedSql, args:[job.id, job.company, job.initials, job.bin, job.title, job.city, job.format, job.category,
-      job.minimum, job.maximum, job.skills, job.color, job.description, job.audit, created, created,
-      job.audit === 'sandbox' ? Math.round(job.maximum * .2) : 0] };
-  });
+  return sampleJobRows().map(job => ({
+    sql:seedSql, args:[job.id, job.company, job.initials, job.bin, job.title, job.city, job.format, job.category,
+      job.minimum, job.maximum, job.skills, job.color, job.description, job.audit, job.created, job.checked, job.deposit],
+  }));
 }
 
 async function localDriver() {
