@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "functions": {
+    "api/entry.mjs": { "includeFiles": "public/**" }
+  },
+  "routes": [
+    { "src": "/(.*)", "dest": "/api/entry?__s2j_route=/$1" }
+  ]
+}

@@ -1,0 +1,129 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { migrate, migrations, migrationSeeds } from './database.mjs';
+import { sampleJobs } from './catalog.mjs';
+
+const seedSql = `INSERT INTO jobs
+  (id, company, initials, bin, title, city, format, category, minimum, maximum, skills, color, description, audit, state, created, checked, deposit)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, skills = excluded.skills
+  WHERE jobs.owner_id IS NULL AND (
+    jobs.title <> excluded.title OR jobs.description <> excluded.description OR jobs.skills <> excluded.skills
+  )`;
+
+function catalogStatements() {
+  const now = Date.now();
+  return sampleJobs.map((job, index) => {
+    const created = now - index * 3600000;
+    return { sql:seedSql, args:[job.id, job.company, job.initials, job.bin, job.title, job.city, job.format, job.category,
+      job.minimum, job.maximum, job.skills, job.color, job.description, job.audit, created, created,
+      job.audit === 'sandbox' ? Math.round(job.maximum * .2) : 0] };
+  });
+}
+
+async function localDriver() {
+  const path = process.env.SKILL2JOB_DB || join(import.meta.dirname, 'data', 'skill2job.sqlite');
+  if (path !== ':memory:') mkdirSync(dirname(resolve(path)), { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(path);
+  migrate(db);
+  for (const { sql, args } of catalogStatements()) db.prepare(sql).run(...args);
+  const execute = (method, sql, args) => db.prepare(sql)[method](...args);
+  let queue = Promise.resolve();
+  function serial(work) {
+    const result = queue.then(work);
+    queue = result.catch(() => {});
+    return result;
+  }
+  return {
+    execute: (...args) => serial(() => execute(...args)),
+    transaction: work => serial(async () => {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const result = await work(execute);
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }),
+  };
+}
+
+async function remoteTransaction(client, write) {
+  const tx = await client.transaction('write');
+  try {
+    const result = await write(tx);
+    await tx.commit();
+    return result;
+  } finally {
+    tx.close();
+  }
+}
+
+async function remoteDriver(url) {
+  const { createClient } = await import('@libsql/client/web');
+  const client = createClient({ url, authToken:process.env.SKILL2JOB_DB_TOKEN });
+  const { rows } = await client.execute('PRAGMA user_version');
+  if (rows[0].user_version !== migrations.length) {
+    await remoteTransaction(client, async tx => {
+      const versionResult = await tx.execute('PRAGMA user_version');
+      let version = versionResult.rows[0].user_version;
+      if (version > migrations.length) throw new Error('This database needs a newer version of Skill2Job.');
+      while (version < migrations.length) {
+        await tx.executeMultiple(migrations[version]);
+        version += 1;
+        const seeds = migrationSeeds(version);
+        if (seeds.length) await tx.batch(seeds);
+        await tx.execute(`PRAGMA user_version = ${version}`);
+      }
+    });
+  }
+  await client.batch(catalogStatements(), 'write');
+  function query(target) {
+    return async (method, sql, args) => {
+      const result = await target.execute({ sql, args });
+      if (method === 'run') return { changes:result.rowsAffected, lastInsertRowid:result.lastInsertRowid };
+      return method === 'all' ? result.rows : result.rows[0];
+    };
+  }
+  return { execute:query(client), transaction:work => remoteTransaction(client, tx => work(query(tx))) };
+}
+
+let opening;
+export function initStorage() {
+  if (opening) return opening;
+  const url = process.env.SKILL2JOB_DB_URL;
+  if (process.env.VERCEL && !url) throw new Error('Set SKILL2JOB_DB_URL and SKILL2JOB_DB_TOKEN for Vercel.');
+  opening = (url ? remoteDriver(url) : localDriver()).catch(error => {
+    opening = undefined;
+    throw error;
+  });
+  return opening;
+}
+
+const scope = new AsyncLocalStorage();
+async function execute(method, sql, args) {
+  const current = scope.getStore();
+  if (current) return current(method, sql, args);
+  return (await initStorage()).execute(method, sql, args);
+}
+
+export function q(sql) {
+  return {
+    all: (...args) => execute('all', sql, args),
+    get: (...args) => execute('get', sql, args),
+    run: (...args) => execute('run', sql, args),
+  };
+}
+
+export async function transaction(work) {
+  return (await initStorage()).transaction(connection => scope.run(connection, work));
+}
+
+export function isUniqueError(error) {
+  return error.errcode === 2067 || error.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+    (error.code === 'SQLITE_CONSTRAINT' && error.message.includes('UNIQUE constraint failed'));
+}
