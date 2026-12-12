@@ -196,6 +196,7 @@ label.field{display:grid;gap:5px;align-content:start;font-size:12px;font-weight:
 .detail-title p{color:var(--muted);margin-top:5px;font-size:13px}
 .detail-salary{font-weight:800;color:var(--accent);font-size:22px;margin-bottom:8px}
 .prose{margin-top:8px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.vacancy-details{margin:8px 0 0;padding-inline-start:22px;display:grid;gap:5px;overflow-wrap:anywhere}
 .definition{display:grid;gap:8px;margin-top:12px}
 .definition div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:6px;font-size:12px}
 .definition dt{color:var(--muted)}

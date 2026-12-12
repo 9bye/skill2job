@@ -227,7 +227,7 @@ function saveButton(job) {
 function card(job) {
   const href = '/job/' + encodeURIComponent(job.id);
   const score = job.external ? null : jobSkills(job).percentage;
-  const kind = job.external ? badgeState('hh.kz · Сыртқы дереккөз','source')
+  const kind = job.external ? badgeState('Оқу үлгісі','source')
     : `${job.demoListing ? badgeState('Сынақ','pending') : ''}${badge(job)}`;
   return `<article class="job-card"${job.external ? ' data-external-job' : ''}><div class="job-top">
     <span class="company-icon ${job.external ? 'blue' : escape(job.color)}" aria-hidden="true">${escape(job.initials ?? job.company[0])}</span>
@@ -282,7 +282,11 @@ function filteredJobs() {
   const { query, category, city, audit, sector } = state.filters;
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return state.jobs.filter(job => {
-    const searchable = [job.title, job.original_title, job.company, job.skills, job.city, job.description, optionLabel(job.city), optionLabel(job.category), optionLabel(job.format), job.category, job.format, job.sector].join(' ').toLowerCase();
+    const searchable = [
+      job.title, job.original_title, job.company, job.skills, job.city, job.description,
+      optionLabel(job.city), optionLabel(job.category), optionLabel(job.format), job.category, job.format, job.sector,
+      ...Object.values(job.details ?? {}).flat(),
+    ].join(' ').toLowerCase();
     const kindMatches = !audit || ({
       external:job.external,
       demo:job.demoListing,
@@ -307,7 +311,7 @@ function catalog(home) {
   const sectors = [...new Set(state.jobs.map(job => job.sector).filter(Boolean))].sort(new Intl.Collator('kk-KZ').compare);
   return `${home ? hero() : pageHead('Бос орындар тізімі', 'Лауазым, дағды, қала немесе сала бойынша іздеңіз.', 'Жұмыс іздеушілерге')}
     <section id="vacancies" aria-labelledby="vacancy-title">
-      ${home ? `<div class="section-head"><div><h2 id="vacancy-title">Бос орындар</h2><p>Жұмыс берушілердің жарияланымдары және Skill2Job сынақ үлгілері</p></div>
+      ${home ? `<div class="section-head"><div><h2 id="vacancy-title">Бос орындар</h2><p>Жұмыс берушілердің жарияланымдары мен оқу үлгілері</p></div>
         ${textLink('/catalog','Барлық бос орын','arrow')}</div>` :
         `<h2 id="vacancy-title" hidden>Бос орындар</h2><form class="search-bar completed" data-form="search">${icon('search')}
           <input name="query" aria-label="${'Бос орындарды іздеу'}" placeholder="${'Лауазым, дағды немесе компания'}" value="${escape(state.filters.query)}" type="search" maxlength="120">
@@ -322,7 +326,7 @@ function catalog(home) {
             ${options(sectors,state.filters.sector,'Барлық сала')}</select>
           <select class="filter-select" aria-label="Жарияланым түрі" data-filter="audit">
             <option value="">Барлық жарияланым</option>
-            <option value="external" ${state.filters.audit === 'external' ? 'selected' : ''}>hh.kz жарияланымдары</option>
+            <option value="external" ${state.filters.audit === 'external' ? 'selected' : ''}>Оқу үлгілері</option>
             <option value="demo" ${state.filters.audit === 'demo' ? 'selected' : ''}>Сынақ үлгілері</option>
             <option value="verified" ${state.filters.audit === 'verified' ? 'selected' : ''}>Тексерілген (сынақ)</option>
             <option value="sandbox" ${state.filters.audit === 'sandbox' ? 'selected' : ''}>Эскроу (сынақ)</option></select>`}</div>
@@ -379,30 +383,33 @@ function detail({ job, application, accepting, catalogOnly }) {
 }
 
 function externalJobDetail(job) {
+  const sections = [
+    ['responsibilities', 'Міндеттері'],
+    ['requirements', 'Талаптары'],
+    ['conditions', 'Жұмыс шарттары'],
+  ];
   return `<a class="back" href="/catalog" data-nav>${icon('back')}<span>Бос орындарға оралу</span></a>
     <div class="detail-title"><span class="company-icon big blue" aria-hidden="true">${escape(job.company[0])}</span>
-    <div><h1>${escape(job.title)}</h1><p>${[job.company,optionLabel(job.city),job.format].filter(Boolean).map(escape).join(' · ')}</p></div></div>
+    <div><h1>${escape(job.title)}</h1><p>${[job.company,optionLabel(job.city),optionLabel(job.format)].filter(Boolean).map(escape).join(' · ')}</p></div></div>
     <div class="split spaced">
       <section class="panel">
         <div class="detail-salary${job.minimum == null && job.maximum == null ? ' salary-undisclosed' : ''}">${salary(job)}</div>
         ${job.salary_terms ? `<p class="small muted">${escape(job.salary_terms)}</p>` : ''}
         <h2>Бос орын туралы</h2><p class="prose">${escape(job.description)}</p>
-        <div class="spaced">
-          <a class="btn" href="${escape(job.source)}" target="_blank" rel="noopener noreferrer">hh.kz-тегі хабарландыруды ашу ${icon('external')}</a>
-        </div>
+        ${sections.filter(([key]) => job.details?.[key]?.length).map(([key, heading]) => `
+          <section class="spaced">
+            <h3>${heading}</h3><ul class="vacancy-details">${job.details[key].map(item => `<li>${escape(item)}</li>`).join('')}</ul>
+          </section>`).join('')}
       </section>
       <section class="panel source-panel">
-        ${badgeState('Сыртқы жарияланым','source')}
-        <h2 class="spaced">Дереккөз</h2>
+        ${badgeState('Оқу үлгісі','source')}
+        <h2 class="spaced">Жарияланым деректері</h2>
         <dl class="definition">
-          <div><dt>Дереккөз сайты</dt><dd>hh.kz</dd></div>
           <div><dt>Сала</dt><dd>${escape(job.sector)}</dd></div>
           <div><dt>Жарияланған күні</dt><dd>${date(job.published)}</dd></div>
-          <div><dt>Дереккөз қаралған күн</dt><dd>${date(Date.parse(job.verified_on + 'T12:00:00Z'))}</dd></div>
-          <div><dt>Түпнұсқа атауы</dt><dd>${escape(job.original_title)}</dd></div>
+          <div><dt>Деректер алынған күн</dt><dd>${date(Date.parse(job.verified_on + 'T12:00:00Z'))}</dd></div>
         </dl>
-        <p>Бос орынның ашық екенін және өтінім беру шарттарын hh.kz-тен қараңыз.</p>
-        ${Date.now() >= job.valid_until ? '<p>Алғашқы жарияланымның мерзімі өткен болуы мүмкін.</p>' : ''}
+        <p>Бұл карточка ашық жарияланым негізінде оқу жобасы үшін жасалған. Карточкадағы мәліметтер деректер алынған күнге сәйкес.</p>
       </section>
     </div>`;
 }

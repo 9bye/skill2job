@@ -26,13 +26,21 @@ try {
     assert.deepEqual(list.saved, []);
     assert.ok(list.jobs.every(job => job.demoListing && !('owner_id' in job)));
 
-    for (const sample of [list.jobs[0], list.externalJobs[0]]) {
+    for (const sample of [list.jobs[0], ...list.externalJobs]) {
       const detail = await fetch(origin + '/api/jobs/' + sample.id);
       assert.equal(detail.status, 200);
       const { job, application, accepting } = await detail.json();
       assert.equal(job.title, sample.title);
       assert.equal(application, null);
       assert.equal(accepting, false);
+      if (sample.external) {
+        assert.ok(!('source' in sample));
+        assert.ok(!('source' in job));
+        assert.deepEqual(job.details, sample.details);
+        for (const section of ['responsibilities','requirements','conditions']) {
+          assert.ok(job.details[section].length > 0, sample.id + ' is missing ' + section);
+        }
+      }
       const page = await fetch(origin + '/job/' + sample.id);
       assert.equal(page.status, 200);
       assert.ok((await page.text()).includes(`<title>${sample.title} · Skill2Job</title>`));

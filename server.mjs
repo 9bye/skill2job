@@ -33,7 +33,10 @@ const publicUser = async user => user && ({
   ...(user.role === 'candidate' && { resume:await readResume(user.id) }),
 });
 const publicJob = ({ owner_id, ...job }) => ({ ...job, demoListing: !owner_id });
-const externalVacancy = record => ({ ...record, external:true });
+const vacancyDetails = new Map(vacancySources.map(({ id, details }) => [id, details]));
+const externalVacancy = ({ source, ...job }) => ({
+  ...job, details:vacancyDetails.get(job.id), external:true,
+});
 const catalogOnly = Boolean(process.env.VERCEL && !process.env.SKILL2JOB_DB_URL);
 const catalogUnavailable = 'Жеке кабинет қазір қолжетімсіз. Бос орындарды тіркелмей қарай аласыз.';
 const bundledJobs = catalogOnly ? sampleJobRows() : [];
