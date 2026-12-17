@@ -37,7 +37,8 @@ const vacancyDetails = new Map(vacancySources.map(({ id, details }) => [id, deta
 const externalVacancy = ({ source, ...job }) => ({
   ...job, details:vacancyDetails.get(job.id), external:true,
 });
-const catalogOnly = Boolean(process.env.VERCEL && !process.env.SKILL2JOB_DB_URL);
+const databaseConfigured = process.env.SKILL2JOB_DB_URL?.trim() && process.env.SKILL2JOB_DB_TOKEN?.trim();
+const catalogOnly = Boolean(process.env.VERCEL && !databaseConfigured);
 const catalogUnavailable = 'Жеке кабинет қазір қолжетімсіз. Бос орындарды тіркелмей қарай аласыз.';
 const bundledJobs = catalogOnly ? sampleJobRows() : [];
 const bundledExternalJobs = catalogOnly ? vacancySources.map(externalVacancy)

@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 
 process.env.VERCEL = '1';
-delete process.env.SKILL2JOB_DB_URL;
+process.env.SKILL2JOB_DB_URL = 'libsql://skill2job-test.invalid';
+delete process.env.SKILL2JOB_DB_TOKEN;
 const { default:handler } = await import('../api/entry.mjs');
 
 const server = createServer(handler);
@@ -13,7 +14,7 @@ await once(server, 'listening');
 const origin = `http://127.0.0.1:${server.address().port}`;
 
 try {
-  await test('visitors can browse the deployed catalog with no account or database configured', async () => {
+  await test('visitors can browse when the database URL is set but the token is missing', async () => {
     const account = await fetch(origin + '/api/me', { headers:{ cookie:'s2j_session=' + 'a'.repeat(64) } });
     assert.deepEqual(await account.json(), {user:null});
     const response = await fetch(origin + '/api/entry?__s2j_route=/api/jobs');
