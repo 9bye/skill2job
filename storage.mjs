@@ -60,22 +60,41 @@ async function remoteTransaction(client, write) {
   }
 }
 
+async function readRemoteSchemaVersion(connection) {
+  const { rows } = await connection.execute(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'skill2job_schema'",
+  );
+  if (!rows.length) return null;
+  const { rows:[schema] } = await connection.execute('SELECT version FROM skill2job_schema WHERE id = 1');
+  return schema.version;
+}
+
 async function remoteDriver(url) {
   const { createClient } = await import('@libsql/client/web');
   const client = createClient({ url, authToken:process.env.SKILL2JOB_DB_TOKEN });
-  const { rows } = await client.execute('PRAGMA user_version');
-  if (rows[0].user_version !== migrations.length) {
+  if (await readRemoteSchemaVersion(client) !== migrations.length) {
     await remoteTransaction(client, async tx => {
-      const versionResult = await tx.execute('PRAGMA user_version');
-      let version = versionResult.rows[0].user_version;
+      let version = await readRemoteSchemaVersion(tx);
+      if (version === null) {
+        // Import the schema version written by older releases. Turso only permits reading this pragma.
+        const { rows:[legacy] } = await tx.execute('PRAGMA user_version');
+        version = legacy.user_version;
+      }
       if (version > migrations.length) throw new Error('This database needs a newer version of Skill2Job.');
       while (version < migrations.length) {
         await tx.executeMultiple(migrations[version]);
         version += 1;
         const seeds = migrationSeeds(version);
         if (seeds.length) await tx.batch(seeds);
-        await tx.execute(`PRAGMA user_version = ${version}`);
       }
+      await tx.execute(`CREATE TABLE IF NOT EXISTS skill2job_schema (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        version INTEGER NOT NULL
+      )`);
+      await tx.execute({
+        sql: 'INSERT INTO skill2job_schema (id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
+        args: [version],
+      });
     });
   }
   await client.batch(catalogStatements(), 'write');
