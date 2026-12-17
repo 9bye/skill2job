@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { legacySchema, migrate } from '../database.mjs';
+import { legacySchema, migrate, migrations } from '../database.mjs';
 
 test('upgrades unversioned local data without changing existing applications or inventing history dates', () => {
   const db = new DatabaseSync(':memory:');
@@ -23,9 +23,10 @@ test('upgrades unversioned local data without changing existing applications or 
     migrate(db);
     migrate(db);
 
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,5);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,migrations.length);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM users').get().count,2);
     assert.equal(db.prepare("SELECT openings FROM jobs WHERE id='job'").get().openings,1);
+    assert.equal(db.prepare("SELECT experience FROM jobs WHERE id='job'").get().experience,'');
     const app = db.prepare("SELECT state, note, resume FROM applications WHERE id='application'").get();
     assert.deepEqual({...app},{state:'interview',note:'Existing note',resume:null});
     const history = db.prepare('SELECT state, created FROM application_events ORDER BY id').all().map(item => ({...item}));

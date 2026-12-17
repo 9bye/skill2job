@@ -3,6 +3,7 @@
 export const vacancySources = [
   {
     "id": "ext-hh-140340826",
+    "experience": "none",
     "company": "Air Astana",
     "title": "Бортсерік",
     "original_title": "Бортпроводник Air Astana (г. Алматы)",
@@ -36,6 +37,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-140350483",
+    "experience": "6-plus",
     "company": "Halyk Finance",
     "title": "Корпоративтік қаржы басқармасының басшысы",
     "original_title": "Начальник Управления корпоративных финансов",
@@ -72,6 +74,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-140216952",
+    "experience": "1-plus",
     "company": "Kcell",
     "title": "FWA байланыс инженері",
     "original_title": "Инженер FWA",
@@ -105,6 +108,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-140259669",
+    "experience": "none",
     "company": "Magnum",
     "title": "Сатушы-кассир",
     "original_title": "Продавец - кассир",
@@ -137,6 +141,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-140068746",
+    "experience": "6-months-plus",
     "company": "Nazarbayev University",
     "title": "Тіркеуші кеңсесінің менеджері",
     "original_title": "Manager of Office of the Registrar",
@@ -171,6 +176,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-139346620",
+    "experience": "1-3",
     "company": "INVIVO",
     "title": "Микробиология бөлімінің зертханашысы",
     "original_title": "Лаборант в отдел микробиологии",
@@ -205,6 +211,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-140351800",
+    "experience": "1-plus",
     "company": "BI Group",
     "title": "Өндірістік-техникалық бөлім инженері",
     "original_title": "Инженер ПТО",
@@ -238,6 +245,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-136399900",
+    "experience": "none",
     "company": "ZAMMLER Қазақстан",
     "title": "Экспедитор",
     "original_title": "Экспедитор",
@@ -271,6 +279,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-139900367",
+    "experience": "1-3",
     "company": "Rixos President Astana",
     "title": "Спа-бассейн құтқарушысы",
     "original_title": "Спасатель в Оздоровительный Клуб Спа",
@@ -304,6 +313,7 @@ export const vacancySources = [
   },
   {
     "id": "ext-hh-140005748",
+    "experience": "2-plus",
     "company": "Kolesa Group",
     "title": "Деректер платформасының инженері",
     "original_title": "Data Platform Engineer (DE&Platform)",

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
+import { experienceLabels } from '../public/options.js';
 
 process.env.VERCEL = '1';
 process.env.SKILL2JOB_DB_URL = 'libsql://skill2job-test.invalid';
@@ -27,20 +28,22 @@ try {
     assert.deepEqual(list.saved, []);
     assert.ok(list.jobs.every(job => job.demoListing && !('owner_id' in job)));
 
-    for (const sample of [list.jobs[0], ...list.externalJobs]) {
+    for (const sample of [...list.jobs, ...list.externalJobs]) {
       const detail = await fetch(origin + '/api/jobs/' + sample.id);
       assert.equal(detail.status, 200);
       const { job, application, accepting } = await detail.json();
       assert.equal(job.title, sample.title);
+      assert.ok(Object.hasOwn(experienceLabels, sample.experience), sample.id);
+      assert.equal(job.experience, sample.experience);
       assert.equal(application, null);
       assert.equal(accepting, false);
+      for (const section of ['responsibilities','requirements','conditions']) {
+        assert.ok(job.details[section].length > 0, sample.id + ' is missing ' + section);
+      }
       if (sample.external) {
         assert.ok(!('source' in sample));
         assert.ok(!('source' in job));
         assert.deepEqual(job.details, sample.details);
-        for (const section of ['responsibilities','requirements','conditions']) {
-          assert.ok(job.details[section].length > 0, sample.id + ' is missing ' + section);
-        }
       }
       const page = await fetch(origin + '/job/' + sample.id);
       assert.equal(page.status, 200);

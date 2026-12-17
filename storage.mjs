@@ -6,17 +6,19 @@ import { migrate, migrations, migrationSeeds } from './database.mjs';
 import { sampleJobRows } from './catalog.mjs';
 
 const seedSql = `INSERT INTO jobs
-  (id, company, initials, bin, title, city, format, category, minimum, maximum, skills, color, description, audit, state, created, checked, deposit)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?)
-  ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, skills = excluded.skills
+  (id, company, initials, bin, title, city, format, category, minimum, maximum, skills, color, description, audit, state, created, checked, deposit, experience)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, skills = excluded.skills,
+    experience = excluded.experience
   WHERE jobs.owner_id IS NULL AND (
-    jobs.title <> excluded.title OR jobs.description <> excluded.description OR jobs.skills <> excluded.skills
+    jobs.title <> excluded.title OR jobs.description <> excluded.description OR jobs.skills <> excluded.skills OR
+    jobs.experience <> excluded.experience
   )`;
 
 function catalogStatements() {
   return sampleJobRows().map(job => ({
     sql:seedSql, args:[job.id, job.company, job.initials, job.bin, job.title, job.city, job.format, job.category,
-      job.minimum, job.maximum, job.skills, job.color, job.description, job.audit, job.created, job.checked, job.deposit],
+      job.minimum, job.maximum, job.skills, job.color, job.description, job.audit, job.created, job.checked, job.deposit, job.experience],
   }));
 }
 

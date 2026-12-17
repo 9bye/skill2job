@@ -1,4 +1,4 @@
-import { cities, formats, categories, optionLabel, remote } from './options.js';
+import { cities, formats, categories, experienceLabels, optionLabel, remote } from './options.js';
 import { appStates, nextStates, withdrawable } from './recruiting.js';
 
 const $ = selector => document.querySelector(selector);
@@ -227,6 +227,10 @@ function saveButton(job) {
   const isSaved = state.saved.has(job.id);
   return `<button class="icon-btn${isSaved ? ' saved' : ''}" type="button" data-action="save" data-id="${escape(job.id)}" aria-pressed="${isSaved}" aria-label="${isSaved ? 'Сақталғандардан алып тастау' : 'Бос орынды сақтау'}">${icon('bookmark')}</button>`;
 }
+function experienceChip(job) {
+  const experience = experienceLabels[job.experience];
+  return experience ? `<span class="experience-chip">${job.experience === 'none' ? '' : 'Тәжірибе · '}${escape(experience)}</span>` : '';
+}
 function card(job) {
   const href = '/job/' + encodeURIComponent(job.id);
   const score = job.external ? null : jobSkills(job).percentage;
@@ -237,7 +241,7 @@ function card(job) {
     <div class="company-name">${escape(job.company)}</div>${job.external || state.catalogOnly ? '' : saveButton(job)}</div>
     <h3><a href="${href}" data-nav>${escape(job.title)}</a></h3>
     <div class="salary${job.minimum == null && job.maximum == null ? ' salary-undisclosed' : ''}">${salary(job)}</div>
-    <div class="job-meta">${icon('pin')}<span>${escape(optionLabel(job.city))}</span>${job.format ? `<span>·</span><span>${escape(optionLabel(job.format))}</span>` : ''}${score === null ? '' : `<span>·</span><span>${score}% сәйкестік</span>`}</div>
+    <div class="job-meta">${icon('pin')}<span>${escape(optionLabel(job.city))}</span>${job.format ? `<span>·</span><span>${escape(optionLabel(job.format))}</span>` : ''}${score === null ? '' : `<span>·</span><span>${score}% сәйкестік</span>`}${experienceChip(job)}</div>
     ${job.external ? `<div class="tags"><span class="tag">${escape(job.sector)}</span></div>` : tags(job)}
     <div class="card-bottom"><div class="listing-status">${kind}</div>${textLink(href,job.external ? 'Толығырақ' : 'Сенімділік паспорты')}</div></article>`;
 }
@@ -288,6 +292,7 @@ function filteredJobs() {
     const searchable = [
       job.title, job.original_title, job.company, job.skills, job.city, job.description,
       optionLabel(job.city), optionLabel(job.category), optionLabel(job.format), job.category, job.format, job.sector,
+      experienceLabels[job.experience],
       ...Object.values(job.details ?? {}).flat(),
     ].join(' ').toLowerCase();
     const kindMatches = !audit || ({
@@ -349,6 +354,30 @@ function refreshResults() {
   });
 }
 
+function jobFacts(job) {
+  const facts = [
+    ['Жұмыс тәжірибесі', experienceLabels[job.experience]],
+    ['Қала', optionLabel(job.city)],
+    ['Жұмыс тәртібі', optionLabel(job.format)],
+    ['Орын саны', job.openings],
+  ];
+  return `<dl class="job-facts" aria-label="Бос орынның негізгі деректері">${facts.filter(([, value]) => value).map(([label, value]) =>
+    `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>`;
+}
+
+function jobDescription(job) {
+  const sections = [
+    ['responsibilities', 'Міндеттері'],
+    ['requirements', 'Талаптары'],
+    ['conditions', 'Жұмыс шарттары'],
+  ];
+  return `<h2>Бос орын туралы</h2><p class="prose">${escape(job.description)}</p>
+    ${sections.filter(([key]) => job.details?.[key]?.length).map(([key, heading]) => `
+      <section class="spaced">
+        <h3>${heading}</h3><ul class="vacancy-details">${job.details[key].map(item => `<li>${escape(item)}</li>`).join('')}</ul>
+      </section>`).join('')}`;
+}
+
 function detail({ job, company, application, accepting, catalogOnly }) {
   if (job.external) return externalJobDetail(job, company, application, accepting, catalogOnly);
   const match = jobSkills(job).percentage;
@@ -356,11 +385,11 @@ function detail({ job, company, application, accepting, catalogOnly }) {
   const id = escape(job.id);
   return `<a class="back" href="/catalog" data-nav>${icon('back')}<span>Бос орындарға оралу</span></a>
     <div class="detail-title"><span class="company-icon big ${escape(job.color)}">${escape(job.initials)}</span>
-    <div><h1>${escape(job.title)}</h1><p>${escape(job.company)} · ${escape(optionLabel(job.city))} · ${escape(optionLabel(job.format))}</p></div></div>
+    <div><h1>${escape(job.title)}</h1><p>${escape(job.company)}</p></div></div>
     <div class="split spaced">
       <div class="stack"><section class="panel"><div class="detail-salary">${salary(job)}</div>
-        <h2>Бос орын туралы</h2><p class="small muted">Жұмыс орындарының саны · ${job.openings}</p>
-        <div class="prose">${escape(job.description)}</div><div class="spaced">${tags(job)}</div>
+        ${jobFacts(job)}${jobDescription(job)}
+        <section class="spaced job-skills"><h3>Қажетті дағдылар</h3>${tags(job)}</section>
         ${match === null ? '' : `<div class="banner-note">${'Дағдылардың сәйкестігі'} · <strong>${match}%</strong></div>`}
         ${catalogOnly ? `<p class="banner-note spaced">${catalogNotice}</p>` : candidateAction && job.state === 'published' ? `<div class="actions spaced">
           ${application ? btn('Өтінім деректері','application-details','file','secondary',`data-id="${escape(application.id)}"`) :
@@ -386,23 +415,14 @@ function detail({ job, company, application, accepting, catalogOnly }) {
 }
 
 function externalJobDetail(job, company, application, accepting, catalogOnly) {
-  const sections = [
-    ['responsibilities', 'Міндеттері'],
-    ['requirements', 'Талаптары'],
-    ['conditions', 'Жұмыс шарттары'],
-  ];
   return `<a class="back" href="/catalog" data-nav>${icon('back')}<span>Бос орындарға оралу</span></a>
     <div class="detail-title"><span class="company-icon big blue" aria-hidden="true">${escape(job.company[0])}</span>
-    <div><h1>${escape(job.title)}</h1><p>${[job.company,optionLabel(job.city),optionLabel(job.format)].filter(Boolean).map(escape).join(' · ')}</p></div></div>
+    <div><h1>${escape(job.title)}</h1><p>${escape(job.company)}</p></div></div>
     <div class="split spaced">
       <section class="panel">
         <div class="detail-salary${job.minimum == null && job.maximum == null ? ' salary-undisclosed' : ''}">${salary(job)}</div>
         ${job.salary_terms ? `<p class="small muted">${escape(job.salary_terms)}</p>` : ''}
-        <h2>Бос орын туралы</h2><p class="prose">${escape(job.description)}</p>
-        ${sections.filter(([key]) => job.details?.[key]?.length).map(([key, heading]) => `
-          <section class="spaced">
-            <h3>${heading}</h3><ul class="vacancy-details">${job.details[key].map(item => `<li>${escape(item)}</li>`).join('')}</ul>
-          </section>`).join('')}
+        ${jobFacts(job)}${jobDescription(job)}
       </section>
       <div class="stack"><section class="panel source-panel">
         ${badgeState('Сынақ','pending')}
@@ -1000,11 +1020,12 @@ function jobForm(job) {
       ${input('Лауазым','title',job?.title,'text','required minlength="3" maxlength="90" placeholder="Мысалы, фронтенд әзірлеуші"')}
       <div class="form-grid">${selectField('Қала','city',cities,job?.city)}${selectField('Жұмыс тәртібі','format',formats,job?.format)}</div>
       ${selectField('Санат','category',categories,job?.category)}
+      <label class="field"><span>Жұмыс тәжірибесі</span><select name="experience">${options(Object.keys(experienceLabels),job?.experience ?? '','Көрсетілмеген')}</select></label>
       <div class="form-grid">${input('Жалақының төменгі шегі, ₸','minimum',job?.minimum,'number','required min="1" max="100000000"')}
         ${input('Жалақының жоғарғы шегі, ₸','maximum',job?.maximum,'number','required min="1" max="100000000"')}</div>
       ${input('Орын саны','openings',job?.openings ?? 1,'number','required min="1" max="100"')}
       ${input('Дағдылар (үтір арқылы)','skills',job?.skills,'text','required minlength="2" maxlength="250"')}
-      ${textArea('Сипаттама','description',job?.description,'required minlength="20" maxlength="5000"')}
+      ${textArea('Сипаттама','description',job?.description,'required minlength="20" maxlength="5000" placeholder="Лауазымның міндеттерін, талаптарын және жұмыс шарттарын жазыңыз."')}
       ${job?.state === 'published' ? '<p class="form-note">Жалақы, орын саны немесе негізгі талаптар өзгерсе, бос орын қайта тексеруге жіберіледі.</p>' : ''}
       ${formError()}${submit(job?.state === 'published' ? 'Өзгерістерді сақтау' : 'Нобайды сақтау')}</form>`);
 }

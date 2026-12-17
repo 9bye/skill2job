@@ -126,6 +126,9 @@ export const migrations = [legacySchema,
     '', 'blue', description, 'published', published
   FROM external_vacancies;
 `,
+`
+  ALTER TABLE jobs ADD COLUMN experience TEXT NOT NULL DEFAULT '';
+`,
 ];
 
 export function migrationSeeds(version) {

@@ -9,7 +9,7 @@ import { nextStates, withdrawable } from './public/recruiting.js';
 import { sampleJobs, sampleJobRows } from './catalog.mjs';
 import { vacancySources } from './vacancy-sources.mjs';
 import { companyProfiles } from './company-profiles.mjs';
-import { categories, cities, formats } from './public/options.js';
+import { categories, cities, formats, experienceLabels } from './public/options.js';
 
 const root = import.meta.dirname;
 const candidateIsListed = async id => Boolean(await q('SELECT 1 FROM listed_candidates WHERE user_id = ?').get(id));
@@ -32,10 +32,13 @@ const publicUser = async user => user && ({
   discoverable: user.role === 'candidate' && await candidateIsListed(user.id),
   ...(user.role === 'candidate' && { resume:await readResume(user.id) }),
 });
-const publicJob = ({ owner_id, ...job }) => ({ ...job, demoListing: !owner_id });
-const vacancyDetails = new Map(vacancySources.map(({ id, details }) => [id, details]));
+const sampleJobDetails = new Map(sampleJobs.map(({ id, details }) => [id, details]));
+const publicJob = ({ owner_id, ...job }) => ({
+  ...job, demoListing:!owner_id, ...(!owner_id && { details:sampleJobDetails.get(job.id) }),
+});
+const externalJobDetails = new Map(vacancySources.map(({ id, details, experience }) => [id, { details, experience }]));
 const externalVacancy = ({ source, ...job }) => ({
-  ...job, details:vacancyDetails.get(job.id), external:true, demoListing:true,
+  ...job, ...externalJobDetails.get(job.id), external:true, demoListing:true,
 });
 const databaseConfigured = process.env.SKILL2JOB_DB_URL?.trim() && process.env.SKILL2JOB_DB_TOKEN?.trim();
 const catalogOnly = Boolean(process.env.VERCEL && !databaseConfigured);
@@ -274,15 +277,17 @@ function allowedChoice(value, choices, label) {
   return value;
 }
 
-function jobForm(data) {
+function jobForm(data, previousExperience = '') {
   const minimum = Number(data.minimum);
   const maximum = Number(data.maximum);
   if (!Number.isInteger(minimum) || !Number.isInteger(maximum) || minimum < 1 || maximum < minimum || maximum > 100000000) {
     fail(400, 'Жалақының төменгі және жоғарғы шегін теңгемен дұрыс көрсетіңіз.');
   }
+  const experience = data.experience === undefined ? previousExperience :
+    allowedChoice(data.experience, ['', ...Object.keys(experienceLabels)], 'Жұмыс тәжірибесі');
   return [field(data.title, 3, 90, 'Лауазым'), allowedChoice(data.city, cities, 'Қала'),
     allowedChoice(data.format, formats, 'Жұмыс тәртібі'), allowedChoice(data.category, categories, 'Санат'),
-    minimum, maximum, field(data.skills, 2, 250, 'Дағдылар'), field(data.description, 20, 5000, 'Сипаттама')];
+    minimum, maximum, field(data.skills, 2, 250, 'Дағдылар'), field(data.description, 20, 5000, 'Сипаттама'), experience];
 }
 
 function openingCount(value = 1) {
@@ -327,14 +332,14 @@ function manageJob(id,user,action,data) {
         break;
       case 'edit': {
         if (job.state === 'closed') fail(409,'Алдымен бос орынды қайта жариялауға дайындаңыз.');
-        const values = jobForm(data);
+        const values = jobForm(data,job.experience);
         const openings = openingCount(data.openings ?? job.openings);
         if (openings < progress.filled) fail(409,'Орын саны жұмысқа қабылданған адамдар санынан аз болмауы керек.');
-        const [title,,,,minimum,maximum,skills,description] = values;
+        const [title,,,,minimum,maximum,skills,description,experience] = values;
         const recheck = title !== job.title || minimum !== job.minimum || maximum !== job.maximum ||
-          skills !== job.skills || description !== job.description || openings !== job.openings;
+          skills !== job.skills || description !== job.description || experience !== job.experience || openings !== job.openings;
         if (recheck && waitingPayment) fail(409,'Шарттарды өзгерту үшін алдымен алғашқы төлемдерді растаңыз.');
-        await q(`UPDATE jobs SET title=?, city=?, format=?, category=?, minimum=?, maximum=?, skills=?, description=?,
+        await q(`UPDATE jobs SET title=?, city=?, format=?, category=?, minimum=?, maximum=?, skills=?, description=?, experience=?,
           openings=?, state=?, audit=?, checked=?, deposit=? WHERE id=?`).run(...values,openings,
           recheck ? 'draft' : job.state,recheck ? 'pending' : job.audit,recheck ? null : job.checked,recheck ? 0 : job.deposit,id);
         details = { recheck };
@@ -763,8 +768,8 @@ async function api(req, res, url) {
     const company = await readCompany(user);
     const job = jobForm(data);
     const id = randomUUID();
-    await q(`INSERT INTO jobs (id, owner_id, company, initials, bin, title, city, format, category, minimum, maximum, skills, description, color, created, openings)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mint', ?, ?)`)
+    await q(`INSERT INTO jobs (id, owner_id, company, initials, bin, title, city, format, category, minimum, maximum, skills, description, experience, color, created, openings)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mint', ?, ?)`)
       .run(id, user.id, company.name, company.name.slice(0, 1).toUpperCase(), company.bin, ...job, Date.now(),openingCount(data.openings));
     return { job: publicJob(await ownedJob(id, user)) };
   }
@@ -785,7 +790,7 @@ async function api(req, res, url) {
         return { application };
       });
     }
-    if (vacancyDetails.has(id)) fail(404, 'Бұл әрекет осы бос орынға қолжетімсіз.');
+    if (externalJobDetails.has(id)) fail(404, 'Бұл әрекет осы бос орынға қолжетімсіз.');
     const job = await findJob(id, user);
     if (action === 'save') {
       if (data.saved === true) await q('INSERT OR IGNORE INTO saved (user_id, job_id) VALUES (?, ?)').run(user.id, id);

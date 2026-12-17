@@ -127,6 +127,7 @@ svg.icon{width:20px;height:20px;flex:none;vertical-align:middle}
 .salary{font-weight:800;font-size:13px;margin-top:6px;color:#1742ad}
 .job-meta{display:flex;align-items:center;gap:5px;color:#4e6682;font-size:11px;margin:7px 0 10px;flex-wrap:wrap}
 .job-meta .icon{height:13px;width:13px}
+.experience-chip{display:inline-block;border-radius:6px;padding:3px 7px;background:#e8efff;color:#22468a;font-weight:750}
 .tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
 .tag{display:inline-block;padding:3px 7px;border-radius:5px;background:#eef3f9;color:#425d78;font-size:10px;font-weight:800;line-height:1.4;overflow-wrap:anywhere}
 .tag.matched{color:#106341;background:#daf2df}
@@ -195,6 +196,11 @@ label.field{display:grid;gap:5px;align-content:start;font-size:12px;font-weight:
 .detail-title h1{font-size:clamp(27px,4.4vw,48px)}
 .detail-title p{color:var(--muted);margin-top:5px;font-size:13px}
 .detail-salary{font-weight:800;color:var(--accent);font-size:22px;margin-bottom:8px}
+.job-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:7px;margin:15px 0 19px}
+.job-facts div{min-width:0;border:1px solid #dce7f6;border-radius:8px;background:#f4f7fc;padding:8px 10px}
+.job-facts dt{color:var(--muted);font-size:11px}
+.job-facts dd{margin:3px 0 0;font-size:13px;font-weight:800;overflow-wrap:anywhere}
+.job-skills .tags{margin-top:7px}
 .prose{margin-top:8px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
 .vacancy-details{margin:8px 0 0;padding-inline-start:22px;display:grid;gap:5px;overflow-wrap:anywhere}
 .definition{display:grid;gap:8px;margin-top:12px}
