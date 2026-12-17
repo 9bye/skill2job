@@ -112,7 +112,8 @@ async function checkPassword(password, hash) {
 }
 
 function secureCookie(req) {
-  return req.socket.encrypted || req.headers['x-forwarded-proto']?.split(',')[0].trim() === 'https';
+  return Boolean(process.env.VERCEL || req.socket?.encrypted ||
+    req.headers['x-forwarded-proto']?.split(',')[0].trim() === 'https');
 }
 
 async function setSession(req, res, userId) {
@@ -550,7 +551,8 @@ async function api(req, res, url) {
   if (method !== 'POST') fail(404, 'Бет табылмады.');
   if (catalogOnly && ['/api/register','/api/login'].includes(path)) fail(503, catalogUnavailable);
   const data = await body(req);
-  const ip = process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress : req.socket.remoteAddress;
+  const forwardedIP = process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] : undefined;
+  const ip = forwardedIP || req.socket?.remoteAddress || 'unknown';
   if (path === '/api/register') {
     limit('register:' + ip, 35);
     const name = field(data.name, 2, 80, 'Аты');
