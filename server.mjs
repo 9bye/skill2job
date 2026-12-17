@@ -8,7 +8,7 @@ import { initStorage, isUniqueError, q, transaction } from './storage.mjs';
 import { nextStates, withdrawable } from './public/recruiting.js';
 import { sampleJobs, sampleJobRows } from './catalog.mjs';
 import { vacancySources } from './vacancy-sources.mjs';
-import { companyDirectory } from './company-directory.mjs';
+import { companyProfiles } from './company-profiles.mjs';
 import { categories, cities, formats } from './public/options.js';
 
 const root = import.meta.dirname;
@@ -172,19 +172,73 @@ async function searchCandidates(url, user) {
   return { search, candidates: matches.slice((page - 1) * limit, page * limit), total: matches.length, page, pages };
 }
 
+const auditPriority = { pending:0, verified:1, platinum:1, sandbox:2, blocked:3 };
+
+function companyWithVacancies(profile, jobs) {
+  let status = profile.audit ?? 'pending';
+  for (const job of jobs) {
+    if (auditPriority[job.audit] > auditPriority[status]) status = job.audit;
+  }
+  const vacancies = jobs.map(({ id, title, city, format, minimum, maximum, currency }) =>
+    ({ id, title, city, format, minimum, maximum, currency }));
+  const { audit, ...details } = profile;
+  return { ...details, status:status === 'platinum' ? 'verified' : status, vacancies };
+}
+
+const sampleVacanciesByCompany = Map.groupBy([...vacancySources, ...sampleJobs], job => job.company);
+const fixedCompanyProfiles = new Map(companyProfiles.map(profile =>
+  [profile.id, companyWithVacancies(profile, sampleVacanciesByCompany.get(profile.name) ?? [])]));
+const companyIdByName = new Map(companyProfiles.map(profile => [profile.name, profile.id]));
+
+async function registeredCompanyJobs(bin = '') {
+  if (catalogOnly) return [];
+  return await q(`SELECT j.id, j.title, j.city, j.format, j.minimum, j.maximum, j.audit, c.name AS company, c.bin
+    FROM companies c JOIN jobs j ON j.owner_id = c.owner_id
+    WHERE j.state = 'published'${bin ? ' AND c.bin = ?' : ''}
+    ORDER BY j.created DESC, j.id`).all(...(bin ? [bin] : []));
+}
+
+function registeredCompanyProfile(jobs) {
+  const [first] = jobs;
+  return companyWithVacancies({
+    id:'employer-' + first.bin, bin:first.bin, name:first.company,
+    description:'Бұл жұмыс беруші бос орындарын Skill2Job платформасында жариялайды.',
+    city:jobs.every(job => job.city === first.city) ? first.city : '',
+  }, jobs);
+}
+
+async function readCompanyProfile(id) {
+  if (fixedCompanyProfiles.has(id)) return fixedCompanyProfiles.get(id);
+  const bin = id.match(/^employer-(\d{12})$/)?.[1];
+  if (!bin) return null;
+  const jobs = await registeredCompanyJobs(bin);
+  return jobs.length ? registeredCompanyProfile(jobs) : null;
+}
+
+function companySummary({ aliases, vacancies, ...company }) {
+  return { ...company, vacancyCount:vacancies.length, firstVacancy:vacancies[0]?.id ?? null };
+}
+
+async function companyForVacancy(job) {
+  const id = job.owner_id ? 'employer-' + job.bin : companyIdByName.get(job.company);
+  if (!id) return null;
+  const company = await readCompanyProfile(id);
+  return company && { id, name:company.name, status:company.status };
+}
+
 async function searchCompanyDirectory(url) {
   const query = clean(url.searchParams.get('q')).slice(0,120);
   const sector = clean(url.searchParams.get('sector')).slice(0,80);
   const fold = value => value.normalize('NFKC').toLocaleLowerCase('kk-KZ');
   const terms = fold(query).split(/\s+/).filter(Boolean);
-  const records = catalogOnly ? companyDirectory.map(company => ({ ...company, source_date:'2026-12-11' })) :
-    await q('SELECT code,name,sector,city,website,source,aliases,source_date FROM company_directory').all();
+  const employerJobs = Map.groupBy(await registeredCompanyJobs(), job => job.bin);
+  const records = [...fixedCompanyProfiles.values(), ...Array.from(employerJobs.values(), registeredCompanyProfile)];
   const compare = new Intl.Collator('kk-KZ').compare;
-  const sectors = [...new Set(records.map(company => company.sector))].sort(compare);
+  const sectors = [...new Set(records.map(company => company.sector).filter(Boolean))].sort(compare);
   const companies = records.filter(company =>
     (!sector || company.sector === sector) &&
-    terms.every(term => fold([company.code,company.name,company.city,company.sector,company.aliases].join(' ')).includes(term)),
-  ).sort((a,b) => compare(a.name,b.name)).map(({ aliases, ...company }) => company);
+    terms.every(term => fold([company.code,company.name,company.city,company.sector,company.aliases,company.bin].join(' ')).includes(term)),
+  ).sort((a,b) => compare(a.name,b.name)).map(companySummary);
   return { query,sector,sectors,total:records.length,companies };
 }
 
@@ -527,14 +581,22 @@ async function api(req, res, url) {
     }
     if (path === '/api/candidate-search') return await searchCandidates(url, user);
     if (path === '/api/company-directory') return await searchCompanyDirectory(url);
+    const companyPath = path.match(/^\/api\/company-directory\/([a-z0-9-]+)$/);
+    if (companyPath) {
+      const profile = await readCompanyProfile(companyPath[1]);
+      if (!profile) fail(404, 'Компания табылмады.');
+      const { aliases, ...company } = profile;
+      return { company };
+    }
     const jobPath = path.match(/^\/api\/jobs\/([a-z0-9-]+)$/);
     if (jobPath) {
       const job = await readListing(jobPath[1], user);
-      if (catalogOnly) return { job:job.external ? job : publicJob(job), application:null, accepting:false, catalogOnly };
+      const company = await companyForVacancy(job);
+      if (catalogOnly) return { job:job.external ? job : publicJob(job), company, application:null, accepting:false, catalogOnly };
       const application = user?.role === 'candidate' ?
         await q('SELECT id, state FROM applications WHERE user_id = ? AND job_id = ?').get(user.id, job.id) : null;
-      if (job.external) return { job, application:application ?? null, accepting:true };
-      return { job:job.owner_id === user?.id ? await editableJob(job) : publicJob(job), application,
+      if (job.external) return { job, company, application:application ?? null, accepting:true };
+      return { job:job.owner_id === user?.id ? await editableJob(job) : publicJob(job), company, application,
         accepting:job.state === 'published' && (await fills(job.id)).filled < job.openings };
     }
     const application = path.match(/^\/api\/applications\/([a-z0-9-]+)$/);
@@ -784,13 +846,19 @@ export async function handleRequest(req, res) {
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'Бұл сұрау әдісіне қолдау көрсетілмейді.');
-    const path = /^\/(?:$|catalog\/?$|companies\/?$|employers\/?$|audit\/?$|trust\/?$|cabinet(?:\/[a-z-]+)?\/?$|job\/[a-z0-9-]+\/?$)/.test(url.pathname) ? '/index.html' : url.pathname;
+    const path = /^\/(?:$|catalog\/?$|companies(?:\/[a-z0-9-]+)?\/?$|employers\/?$|audit\/?$|trust\/?$|cabinet(?:\/[a-z-]+)?\/?$|job\/[a-z0-9-]+\/?$)/.test(url.pathname) ? '/index.html' : url.pathname;
     let asset = staticFiles.get(path);
     if (!asset) return sendNotFound(req,res);
     if (path === '/index.html') {
       const route = url.pathname.replace(/\/$/,'');
       const jobId = route.match(/^\/job\/([a-z0-9-]+)$/)?.[1];
+      const companyId = route.match(/^\/companies\/([a-z0-9-]+)$/)?.[1];
       let title = pageTitles[route];
+      if (companyId) {
+        const company = await readCompanyProfile(companyId);
+        if (!company) return sendNotFound(req,res);
+        title = company.name;
+      }
       if (jobId) {
         try {
           const user = catalogOnly ? null : await signedIn(req);

@@ -141,7 +141,7 @@ function notify(message, alert = false) {
 }
 
 function go(href, focus = true) {
-  if (href !== location.pathname + location.search) history.pushState({}, '', href);
+  if (href !== location.pathname + location.search + location.hash) history.pushState({}, '', href);
   document.body.classList.remove('menu-open');
   if (hasDialog()) $('#dialog').close();
   void render(focus);
@@ -152,7 +152,8 @@ function logo(css = '') {
 }
 
 function link(href, glyph, label = links[href]) {
-  const active = location.pathname === href || (href === '/catalog' && location.pathname.startsWith('/job/'));
+  const active = location.pathname === href || (href === '/catalog' && location.pathname.startsWith('/job/')) ||
+    (href === '/companies' && location.pathname.startsWith('/companies/'));
   return `<a class="nav-link${active ? ' active' : ''}" href="${href}" data-nav${active ? ' aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></a>`;
 }
 function btn(label, action, glyph = '', css = '', data = '') {
@@ -185,7 +186,8 @@ function shell() {
       ${textLink('/trust','Тексеру туралы','arrow')}</div>
       <div class="aside-foot">Сынақ нұсқасы</div>
     </div>`;
-  const title = links[location.pathname] || (location.pathname.startsWith('/job/') ? 'Бос орын' : 'Басты бет');
+  const title = links[location.pathname] || (location.pathname.startsWith('/companies/') ? 'Компаниялар' :
+    location.pathname.startsWith('/job/') ? 'Бос орын' : 'Басты бет');
   $('#header').innerHTML = `<button class="icon-btn menu-btn" type="button" data-action="menu" aria-label="Мәзір" aria-controls="sidebar" aria-expanded="false">${icon('menu')}</button>
     ${logo('mobile-logo')}<div class="crumb">${icon(location.pathname.startsWith('/cabinet') ? 'user' : 'briefcase')}<span>${title}</span></div>
     <div class="top-actions">
@@ -347,8 +349,8 @@ function refreshResults() {
   });
 }
 
-function detail({ job, application, accepting, catalogOnly }) {
-  if (job.external) return externalJobDetail(job, application, accepting, catalogOnly);
+function detail({ job, company, application, accepting, catalogOnly }) {
+  if (job.external) return externalJobDetail(job, company, application, accepting, catalogOnly);
   const match = jobSkills(job).percentage;
   const candidateAction = state.user?.role !== 'employer';
   const id = escape(job.id);
@@ -369,7 +371,7 @@ function detail({ job, application, accepting, catalogOnly }) {
           <p>Чат ашылуы үшін екі тарап та ЭЦҚ арқылы растаудан өтуі керек.</p><div class="spaced">
           ${job.demoListing ? `<span class="small muted">Бұл бос орын мысал ретінде берілген. Ол бойынша жұмыс берушіге хабарлама жіберу мүмкіндігі жоқ.</span>` :
             btn('Чатты ашу','chat','chat','secondary',`data-id="${escape(application.id)}"`)}</div></section>` : ''}
-      </div><section class="panel passport" aria-labelledby="passport-title">
+      </div><div class="stack"><section class="panel passport" aria-labelledby="passport-title">
         <div class="actions">${badge(job)}<span class="small muted">Сынақ</span></div>
         <h2 id="passport-title" class="spaced">Сенімділік паспорты</h2>
         <dl class="definition"><div><dt>Жұмыс беруші</dt><dd>${escape(job.company)}</dd></div>
@@ -379,11 +381,11 @@ function detail({ job, application, accepting, catalogOnly }) {
         ${job.audit === 'sandbox' ? `<div><dt>Сынақ депозитінің сомасы</dt><dd>${tenge(job.deposit)} ₸</dd></div>` : ''}
         </dl><p>Тексеру нәтижелері көрсетілім үшін берілген. Нақты ақша резервке қойылмайды.</p>
         <div class="spaced">${textLink('/trust','Компаниялар қалай тексеріледі','arrow')}</div>
-      </section>
+      </section>${companyStatusPanel(company, true)}</div>
     </div>`;
 }
 
-function externalJobDetail(job, application, accepting, catalogOnly) {
+function externalJobDetail(job, company, application, accepting, catalogOnly) {
   const sections = [
     ['responsibilities', 'Міндеттері'],
     ['requirements', 'Талаптары'],
@@ -402,7 +404,7 @@ function externalJobDetail(job, application, accepting, catalogOnly) {
             <h3>${heading}</h3><ul class="vacancy-details">${job.details[key].map(item => `<li>${escape(item)}</li>`).join('')}</ul>
           </section>`).join('')}
       </section>
-      <section class="panel source-panel">
+      <div class="stack"><section class="panel source-panel">
         ${badgeState('Сынақ','pending')}
         <h2 class="spaced">Жарияланым деректері</h2>
         <dl class="definition">
@@ -416,7 +418,7 @@ function externalJobDetail(job, application, accepting, catalogOnly) {
           <div class="actions spaced">${application ?
             btn('Өтінім деректері','application-details','file','secondary',`data-id="${escape(application.id)}"`) :
             accepting ? btn('Өтінім беру','apply','arrow','',`data-id="${escape(job.id)}"`) : ''}</div>` : ''}
-      </section>
+      </section>${companyStatusPanel(company, true)}</div>
     </div>`;
 }
 
@@ -445,20 +447,55 @@ function auditPage() {
       </form><div id="sim-results" class="spaced" aria-live="polite"></div></section></div>`;
 }
 
+const companyStatuses = {
+  verified: ['Өте жақсы', 'Сынақ аудитінен өтті.'],
+  sandbox: ['Күмәнді', 'Сынақ аудитінде қосымша кепілдік талап етіледі.'],
+  blocked: ['Нашар', 'Сынақ аудитінен өтпеді.'],
+  pending: ['Бағаланбаған', 'Компания бойынша тексеру нәтижесі жарияланбаған.'],
+};
+const companyHref = company => '/companies/' + encodeURIComponent(company.id);
+const vacancyHref = id => '/job/' + encodeURIComponent(id);
+
+function companyStatusPanel(company, showLink = false) {
+  const status = company?.status ?? 'pending';
+  const [label, explanation] = companyStatuses[status];
+  return `<section class="panel company-status" data-company-status="${status}" aria-labelledby="company-status-title">
+    <div class="section-head"><h2 id="company-status-title">Компания мәртебесі</h2>${badgeState(label,status)}</div>
+    <p>${explanation}</p>
+    ${showLink && company ? `<div class="spaced">${textLink(companyHref(company),'Компания туралы','arrow')}</div>` : ''}
+    ${showLink ? '' : `<ul class="status-scale" aria-label="Компания мәртебесінің шкаласы">${['verified','sandbox','blocked'].map(value =>
+      `<li${value === status ? ' aria-current="true"' : ''}>${badgeState(companyStatuses[value][0],value)}</li>`).join('')}</ul>`}
+  </section>`;
+}
+
+function companySourceLinks(company) {
+  const website = company.website ? `<a class="text-link" href="${escape(company.website)}"
+    target="_blank" rel="noopener noreferrer">Ресми сайт ${icon('external')}</a>` : '';
+  const source = company.source ? `<a class="text-link" href="${escape(company.source)}"
+    target="_blank" rel="noopener noreferrer">KASE дерегі ${icon('external')}</a>` : '';
+  return website + source;
+}
+
 function companyDirectoryPage(data) {
   const { query, sector, sectors, total, companies } = data;
   const count = companies.length === total ? `${total} компания` : `Табылған компаниялар · ${companies.length} / ${total}`;
-  const cards = companies.map(company => `<article class="directory-card">
-    <div><p class="directory-code">KASE · ${escape(company.code)}</p><h2>${escape(company.name)}</h2></div>
-    <p class="muted">${escape(company.sector)}</p>
-    <p class="directory-location">${icon('pin')}${escape(company.city)}</p>
-    <div class="actions directory-links">
-      <a class="text-link" href="${escape(company.website)}" target="_blank" rel="noopener noreferrer">Ресми сайт ${icon('external')}</a>
-      <a class="text-link" href="${escape(company.source)}" target="_blank" rel="noopener noreferrer">KASE дерегі ${icon('external')}</a>
-    </div>
-  </article>`).join('');
-  return `${pageHead('Қазақстан компаниялары','KASE ашық деректеріндегі ірі компаниялардың атауы, саласы және орналасқан қаласы.','Анықтамалық')}
-    <p class="banner-note">Компаниялар туралы деректер қор биржасының ашық карточкаларынан алынды. Аудит пен жұмысқа қабылдау сценарийлері сайттың сынақ бөлімдерінде көрсетілген.</p>
+  const cards = companies.map(company => {
+    const vacancies = company.vacancyCount === 1 ? vacancyHref(company.firstVacancy) : companyHref(company) + '#company-jobs';
+    return `<article class="directory-card">
+      <div class="directory-meta">${company.code ? `<span class="directory-code">KASE · ${escape(company.code)}</span>` : ''}
+        ${badgeState(companyStatuses[company.status][0],company.status)}</div>
+      <h2><a href="${companyHref(company)}" data-nav>${escape(company.name)}</a></h2>
+      ${company.sector ? `<p class="muted">${escape(company.sector)}</p>` : ''}
+      ${company.city ? `<p class="directory-location">${icon('pin')}${escape(optionLabel(company.city))}</p>` : ''}
+      <div class="actions directory-links">
+        ${textLink(companyHref(company),'Компания туралы','arrow')}
+        ${company.vacancyCount ? navBtn('Бос орындар',vacancies,'briefcase','secondary') :
+          '<span class="small muted">Бос орын жоқ</span>'}
+      </div>
+    </article>`;
+  }).join('');
+  return `${pageHead('Қазақстан компаниялары','Компаниялар туралы мәліметтерді, тексеру мәртебесін және бос орындарын қараңыз.','Анықтамалық')}
+    <p class="banner-note">Түспен белгіленген бағалар Skill2Job жүйесіндегі сынақ аудитін көрсетеді.</p>
     <form class="app-filters spaced" data-form="company-directory">
       ${input('Компанияны іздеу','query',query,'search','maxlength="120" placeholder="Атауы, қаласы немесе KASE коды"')}
       <label class="field"><span>Сала</span><select name="sector" aria-label="Сала">${options(sectors,sector,'Барлық сала')}</select></label>
@@ -468,6 +505,31 @@ function companyDirectoryPage(data) {
     <p class="small muted directory-result" aria-live="polite">${count}</p>
     ${cards ? `<div class="job-grid">${cards}</div>` :
       empty('Компания табылмады','Атауды, қаланы немесе KASE кодын өзгертіп көріңіз.','search')}`;
+}
+
+function companyProfilePage(company) {
+  const vacancies = company.vacancies;
+  const meta = [company.sector, optionLabel(company.city), company.code && 'KASE · ' + company.code,
+    company.bin && 'БСН · ' + company.bin].filter(Boolean).map(escape).join(' · ');
+  const action = vacancies.length === 1 ? navBtn('Бос орындар',vacancyHref(vacancies[0].id),'briefcase') :
+    vacancies.length ? `<a class="btn" href="#company-jobs">${icon('briefcase')}Бос орындар</a>` : '';
+  return `<a class="back" href="/companies" data-nav>${icon('back')}<span>Компанияларға оралу</span></a>
+    ${pageHead(escape(company.name),meta,company.demo ? 'Сынақ компаниясы' : '',action)}
+    <div class="split">
+      <section class="panel">
+        <h2>Компания туралы</h2><p>${escape(company.description)}</p>
+        ${company.website ? `<div class="actions spaced">${companySourceLinks(company)}</div>` : ''}
+      </section>
+      ${companyStatusPanel(company)}
+    </div>
+    <section id="company-jobs" class="company-jobs" aria-labelledby="company-jobs-title">
+      <div class="section-head"><h2 id="company-jobs-title">Компанияның бос орындары</h2></div>
+      ${vacancies.length ? `<div class="list">${vacancies.map(job => row(
+        `<a href="${vacancyHref(job.id)}" data-nav>${escape(job.title)}</a>`,
+        [optionLabel(job.city),optionLabel(job.format)].filter(Boolean).map(escape).join(' · ') + ' · ' + salary(job),
+        textLink(vacancyHref(job.id),'Бос орынды ашу','arrow'),
+      )).join('')}</div>` : empty('Әзірге бос орын жоқ','Компания Skill2Job жүйесінде бос орын жариялаған жоқ.','briefcase')}
+    </section>`;
 }
 
 function trustPage() {
@@ -839,6 +901,10 @@ async function view() {
   if (path === '/') return catalog(true);
   if (path === '/catalog') return catalog(false);
   if (path === '/companies') return companyDirectoryPage(await api('/company-directory' + location.search));
+  if (path.startsWith('/companies/')) {
+    const { company } = await api('/company-directory/' + encodeURIComponent(path.split('/').at(-1)));
+    return companyProfilePage(company);
+  }
   if (path === '/audit') return auditPage();
   if (path === '/trust') return trustPage();
   if (path === '/employers') return employersPage();
@@ -868,7 +934,8 @@ async function render(focus = false, preserve = false) {
   const version = ++viewVersion;
   shell();
   const main = $('#content');
-  const asyncView = location.pathname === '/companies' || location.pathname.startsWith('/job/') || (state.user && location.pathname.startsWith('/cabinet'));
+  const asyncView = /^\/companies(?:\/|$)/.test(location.pathname) || location.pathname.startsWith('/job/') ||
+    (state.user && location.pathname.startsWith('/cabinet'));
   if (asyncView && !preserve) main.innerHTML = '<p class="loading" role="status">Жүктеліп жатыр…</p>';
   try {
     const content = await view();
@@ -885,6 +952,7 @@ async function render(focus = false, preserve = false) {
     window.scrollTo(0,0);
     main.focus({ preventScroll:true });
   }
+  if (location.hash === '#company-jobs') $('#company-jobs')?.scrollIntoView();
 }
 
 function dialog(title, contents, { caption = '' } = {}) {

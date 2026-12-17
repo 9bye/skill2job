@@ -254,11 +254,18 @@ details.panel summary{cursor:pointer;width:fit-content;color:var(--accent);font-
 .directory-result{margin:0 0 12px}
 .directory-card{display:flex;flex-direction:column;gap:7px;min-width:0;padding:16px;background:var(--white);border:1px solid var(--line);border-radius:12px}
 .directory-card h2{font-size:19px;overflow-wrap:anywhere}
+.directory-card h2 a:hover,.company-jobs .row a:hover{color:var(--accent);text-decoration:underline}
+.directory-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px}
 .directory-code{margin-bottom:5px;color:var(--muted);font-size:11px;font-weight:800}
 .directory-location{display:flex;align-items:center;gap:5px;color:var(--text);font-size:12px}
 .directory-location .icon{width:14px;height:14px}
 .directory-links{margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
 .directory-links .text-link{min-height:26px;font-size:12px}
+.directory-links .btn{min-height:32px;font-size:12px;padding:5px 9px}
+.company-status .section-head{align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:7px}
+.status-scale{display:flex;flex-wrap:wrap;gap:7px;list-style:none;margin:14px 0 0;padding:0}
+.status-scale [aria-current="true"] .badge{outline:1px solid currentColor;outline-offset:2px}
+.company-jobs{margin-top:26px;scroll-margin-top:90px}
 .listing-status{display:flex;flex-wrap:wrap;gap:4px}
 .badge.source{background:#edf3fb;color:#265077}
 .salary.salary-undisclosed,.detail-salary.salary-undisclosed{color:var(--muted)}

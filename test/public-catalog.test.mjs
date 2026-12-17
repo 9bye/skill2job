@@ -49,6 +49,34 @@ try {
     assert.equal((await fetch(origin + '/job/unknown-vacancy')).status, 404);
     assert.equal((await fetch(origin + '/api/register', { method:'POST' })).status, 503);
   });
+  await test('public company pages link to the matching vacancies and share their company status', async () => {
+    for (const [companyId, jobId, status] of [
+      ['kcel', 'ext-hh-140216952', 'pending'],
+      ['forma-studio', 'design-01', 'verified'],
+      ['oima-lab', 'market-04', 'sandbox'],
+      ['blocked-demo', null, 'blocked'],
+    ]) {
+      const response = await fetch(origin + '/api/company-directory/' + companyId);
+      assert.equal(response.status, 200);
+      const { company } = await response.json();
+      assert.equal(company.status, status);
+      assert.ok(company.description);
+      const profilePage = await fetch(origin + '/companies/' + companyId);
+      assert.equal(profilePage.status, 200);
+      assert.ok((await profilePage.text()).includes(`<title>${company.name} · Skill2Job</title>`));
+      assert.deepEqual(company.vacancies.map(job => job.id), jobId ? [jobId] : []);
+      if (jobId) {
+        const detail = await fetch(origin + '/api/jobs/' + jobId);
+        const listing = await detail.json();
+        assert.deepEqual(listing.company, { id:company.id, name:company.name, status });
+      }
+    }
+    const directory = await fetch(origin + '/api/company-directory?q=Kcell');
+    const { companies } = await directory.json();
+    assert.equal(companies[0].firstVacancy, 'ext-hh-140216952');
+    assert.equal(companies[0].website, 'https://www.kcell.kz/');
+    assert.equal((await fetch(origin + '/companies/nonexistent-company')).status, 404);
+  });
 } finally {
   server.close();
   await once(server, 'close');
