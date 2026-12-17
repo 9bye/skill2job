@@ -117,6 +117,15 @@ export const migrations = [legacySchema,
     CHECK (minimum IS NULL OR maximum IS NULL OR minimum <= maximum)
   );
 `,
+`
+  -- Ownerless jobs let imported listings use the existing application history and access checks.
+  INSERT INTO jobs (id, company, initials, bin, title, city, format, category, minimum, maximum,
+    skills, color, description, state, created)
+  SELECT id, company, substr(company, 1, 1), '', title, city, format, '',
+    coalesce(minimum, maximum, 0), coalesce(maximum, minimum, 0),
+    '', 'blue', description, 'published', published
+  FROM external_vacancies;
+`,
 ];
 
 export function migrationSeeds(version) {

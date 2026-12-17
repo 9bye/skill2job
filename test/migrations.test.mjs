@@ -23,7 +23,7 @@ test('upgrades unversioned local data without changing existing applications or 
     migrate(db);
     migrate(db);
 
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,5);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM users').get().count,2);
     assert.equal(db.prepare("SELECT openings FROM jobs WHERE id='job'").get().openings,1);
     const app = db.prepare("SELECT state, note, resume FROM applications WHERE id='application'").get();
@@ -33,8 +33,10 @@ test('upgrades unversioned local data without changing existing applications or 
     assert.equal(db.prepare('SELECT body FROM messages').get().body,'Existing message');
     assert.equal(db.prepare('SELECT user_id FROM listed_candidates').get().user_id,'candidate');
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM company_directory').get().count,20);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM jobs').get().count,1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM jobs WHERE owner_id IS NOT NULL').get().count,1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM external_vacancies').get().count,10);
+    assert.equal(db.prepare(`SELECT COUNT(*) AS count FROM jobs j JOIN external_vacancies e ON e.id = j.id
+      WHERE j.owner_id IS NULL AND j.state = 'published'`).get().count,10);
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   } finally {
     db.close();

@@ -35,7 +35,7 @@ const publicUser = async user => user && ({
 const publicJob = ({ owner_id, ...job }) => ({ ...job, demoListing: !owner_id });
 const vacancyDetails = new Map(vacancySources.map(({ id, details }) => [id, details]));
 const externalVacancy = ({ source, ...job }) => ({
-  ...job, details:vacancyDetails.get(job.id), external:true,
+  ...job, details:vacancyDetails.get(job.id), external:true, demoListing:true,
 });
 const databaseConfigured = process.env.SKILL2JOB_DB_URL?.trim() && process.env.SKILL2JOB_DB_TOKEN?.trim();
 const catalogOnly = Boolean(process.env.VERCEL && !databaseConfigured);
@@ -354,7 +354,7 @@ async function addApplication(user, job, note, now = Date.now()) {
   if (!inserted.changes) return null;
   await q("INSERT INTO application_events(application_id, state, created) VALUES (?, 'new', ?)").run(id,now);
   await addNotification(job.owner_id,'application',{title:job.title,actor:user.name,applicationId:id,now});
-  return { id, state:'new' };
+  return { id, state:'new', demoListing:!job.owner_id };
 }
 
 function limit(key, maximum) {
@@ -455,6 +455,7 @@ async function applicationDetail(id,user) {
   const app = await applicationFor(id,user);
   return {
     id:app.id, job_id:app.job_id, title:app.title, company:app.company, candidate:app.candidate_name,
+    demoListing:!app.owner_id,
     note:app.note, state:app.state, created:app.created, resume:app.resume ? JSON.parse(app.resume) : null,
     history:await q('SELECT state, created FROM application_events WHERE application_id = ? ORDER BY id').all(id),
   };
@@ -508,7 +509,9 @@ async function api(req, res, url) {
     if (path === '/api/jobs') return catalogOnly ? {
       jobs:bundledJobs.map(publicJob), externalJobs:bundledExternalJobs, saved:[], stats:bundledStats, catalogOnly,
     } : {
-      jobs: (await q("SELECT * FROM jobs WHERE state = 'published' ORDER BY (owner_id IS NULL), created DESC").all()).map(publicJob),
+      jobs: (await q(`SELECT j.* FROM jobs j WHERE j.state = 'published'
+        AND NOT EXISTS (SELECT 1 FROM external_vacancies e WHERE e.id = j.id)
+        ORDER BY (j.owner_id IS NULL), j.created DESC`).all()).map(publicJob),
       externalJobs: (await q('SELECT * FROM external_vacancies ORDER BY published DESC, id').all()).map(externalVacancy),
       saved: user?.role === 'candidate' ? (await q('SELECT job_id FROM saved WHERE user_id = ?').all(user.id)).map(row => row.job_id) : [],
       stats: await q(`SELECT
@@ -527,9 +530,10 @@ async function api(req, res, url) {
     const jobPath = path.match(/^\/api\/jobs\/([a-z0-9-]+)$/);
     if (jobPath) {
       const job = await readListing(jobPath[1], user);
-      if (job.external || catalogOnly) return { job:job.external ? job : publicJob(job), application:null, accepting:false, catalogOnly };
+      if (catalogOnly) return { job:job.external ? job : publicJob(job), application:null, accepting:false, catalogOnly };
       const application = user?.role === 'candidate' ?
         await q('SELECT id, state FROM applications WHERE user_id = ? AND job_id = ?').get(user.id, job.id) : null;
+      if (job.external) return { job, application:application ?? null, accepting:true };
       return { job:job.owner_id === user?.id ? await editableJob(job) : publicJob(job), application,
         accepting:job.state === 'published' && (await fills(job.id)).filled < job.openings };
     }
@@ -709,12 +713,6 @@ async function api(req, res, url) {
     if (['edit','audit','deposit','publish','close','delete','reopen'].includes(action)) return manageJob(id,user,action,data);
 
     requireRole(user, 'candidate');
-    const job = await findJob(id, user);
-    if (action === 'save') {
-      if (data.saved === true) await q('INSERT OR IGNORE INTO saved (user_id, job_id) VALUES (?, ?)').run(user.id, id);
-      else await q('DELETE FROM saved WHERE user_id = ? AND job_id = ?').run(user.id, id);
-      return { saved: data.saved === true };
-    }
     if (action === 'apply') {
       const note = field(data.note, 0, 1500, 'Хабарлама');
       return transaction(async () => {
@@ -724,6 +722,13 @@ async function api(req, res, url) {
         if (!application) fail(409, 'Бұл бос орынға өтінім жіберіп қойғансыз.');
         return { application };
       });
+    }
+    if (vacancyDetails.has(id)) fail(404, 'Бұл әрекет осы бос орынға қолжетімсіз.');
+    const job = await findJob(id, user);
+    if (action === 'save') {
+      if (data.saved === true) await q('INSERT OR IGNORE INTO saved (user_id, job_id) VALUES (?, ?)').run(user.id, id);
+      else await q('DELETE FROM saved WHERE user_id = ? AND job_id = ?').run(user.id, id);
+      return { saved: data.saved === true };
     }
     const answers = Array.isArray(data.answers) && data.answers.length === 3 ? data.answers : [];
     if (!answers.length) fail(400, 'Үш сұрақтың бәріне жауап беріңіз.');

@@ -6,6 +6,7 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'
 const emptyFilters = () => ({ query:'', category:'', city:'', audit:'', sector:'' });
 const state = { user:null, jobs:[], saved:new Set(), stats:{}, filters:emptyFilters(), mode:'jobs', pending:null, catalogOnly:false, jobsUnavailable:false };
 const catalogNotice = 'Бос орындарды тіркелмей қарай аласыз. Жеке кабинет қазір қолжетімсіз.';
+const demoApplicationNotice = 'Сынақ өтінімі тек Skill2Job жүйесіндегі жеке кабинетіңізде сақталады.';
 const icons = {
   home:'<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
   search:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
@@ -227,7 +228,7 @@ function saveButton(job) {
 function card(job) {
   const href = '/job/' + encodeURIComponent(job.id);
   const score = job.external ? null : jobSkills(job).percentage;
-  const kind = job.external ? badgeState('Оқу үлгісі','source')
+  const kind = job.external ? badgeState('Сынақ','pending')
     : `${job.demoListing ? badgeState('Сынақ','pending') : ''}${badge(job)}`;
   return `<article class="job-card"${job.external ? ' data-external-job' : ''}><div class="job-top">
     <span class="company-icon ${job.external ? 'blue' : escape(job.color)}" aria-hidden="true">${escape(job.initials ?? job.company[0])}</span>
@@ -326,8 +327,8 @@ function catalog(home) {
             ${options(sectors,state.filters.sector,'Барлық сала')}</select>
           <select class="filter-select" aria-label="Жарияланым түрі" data-filter="audit">
             <option value="">Барлық жарияланым</option>
-            <option value="external" ${state.filters.audit === 'external' ? 'selected' : ''}>Оқу үлгілері</option>
-            <option value="demo" ${state.filters.audit === 'demo' ? 'selected' : ''}>Сынақ үлгілері</option>
+            <option value="external" ${state.filters.audit === 'external' ? 'selected' : ''}>Ашық дереккөздерден</option>
+            <option value="demo" ${state.filters.audit === 'demo' ? 'selected' : ''}>Барлық сынақ бос орны</option>
             <option value="verified" ${state.filters.audit === 'verified' ? 'selected' : ''}>Тексерілген (сынақ)</option>
             <option value="sandbox" ${state.filters.audit === 'sandbox' ? 'selected' : ''}>Эскроу (сынақ)</option></select>`}</div>
       </div><div id="job-results">${jobsList()}</div>
@@ -347,7 +348,7 @@ function refreshResults() {
 }
 
 function detail({ job, application, accepting, catalogOnly }) {
-  if (job.external) return externalJobDetail(job);
+  if (job.external) return externalJobDetail(job, application, accepting, catalogOnly);
   const match = jobSkills(job).percentage;
   const candidateAction = state.user?.role !== 'employer';
   const id = escape(job.id);
@@ -382,7 +383,7 @@ function detail({ job, application, accepting, catalogOnly }) {
     </div>`;
 }
 
-function externalJobDetail(job) {
+function externalJobDetail(job, application, accepting, catalogOnly) {
   const sections = [
     ['responsibilities', 'Міндеттері'],
     ['requirements', 'Талаптары'],
@@ -402,7 +403,7 @@ function externalJobDetail(job) {
           </section>`).join('')}
       </section>
       <section class="panel source-panel">
-        ${badgeState('Оқу үлгісі','source')}
+        ${badgeState('Сынақ','pending')}
         <h2 class="spaced">Жарияланым деректері</h2>
         <dl class="definition">
           <div><dt>Сала</dt><dd>${escape(job.sector)}</dd></div>
@@ -410,6 +411,11 @@ function externalJobDetail(job) {
           <div><dt>Деректер алынған күн</dt><dd>${date(Date.parse(job.verified_on + 'T12:00:00Z'))}</dd></div>
         </dl>
         <p>Бұл карточка ашық жарияланым негізінде оқу жобасы үшін жасалған. Карточкадағы мәліметтер деректер алынған күнге сәйкес.</p>
+        ${catalogOnly ? `<p class="banner-note spaced">${catalogNotice}</p>` : state.user?.role !== 'employer' ? `
+          <p class="banner-note spaced">${demoApplicationNotice}</p>
+          <div class="actions spaced">${application ?
+            btn('Өтінім деректері','application-details','file','secondary',`data-id="${escape(application.id)}"`) :
+            accepting ? btn('Өтінім беру','apply','arrow','',`data-id="${escape(job.id)}"`) : ''}</div>` : ''}
       </section>
     </div>`;
 }
@@ -575,7 +581,8 @@ async function showApplication(id) {
   </li>`).join('')}</ol>`;
   const canWithdraw = state.user.role === 'candidate' && withdrawable.includes(app.state);
   dialog('Өтінім деректері',`<div class="stack"><div>${badgeState(appStates[app.state],closedApplication(app.state) ? 'declined' : '')}</div>
-    <section><h3>Жіберілген түйіндеме</h3>${app.resume ? resumeView(app.resume) :
+    ${app.demoListing ? `<p class="banner-note">${demoApplicationNotice}</p>` : ''}
+    <section><h3>${app.demoListing ? 'Сақталған түйіндеме' : 'Жіберілген түйіндеме'}</h3>${app.resume ? resumeView(app.resume) :
       '<p class="muted small">Өтінім бұрын жіберілген, түйіндеме нұсқасы сақталмаған.</p>'}</section>
     ${app.note ? `<section><h3>Өтінімдегі хабарлама</h3><p class="prose">${escape(app.note)}</p></section>` : ''}
     <section><h3>Өтінім тарихы</h3>${history}</section>
@@ -660,7 +667,8 @@ function candidateCabinet(data) {
     `<div class="list">${data.applications.map(application => row(
       `<a href="/job/${escape(application.job_id)}" data-nav>${escape(application.title)}</a>`,
       escape(application.company) + ' · ' + timestamp(application.created),
-      badgeState(appStates[application.state], closedApplication(application.state) ? 'declined' : '') +
+      (application.chat_supported ? '' : badgeState('Сынақ','pending')) +
+        badgeState(appStates[application.state], closedApplication(application.state) ? 'declined' : '') +
         btn('Тарихы','application-details','file','secondary',`data-id="${escape(application.id)}"`) +
         (application.chat_supported ? btn('Чат','chat','chat','secondary',`data-id="${escape(application.id)}"`) : ''),
     )).join('')}</div>` : empty('Әзірге өтінім жоқ','Бос орынды таңдап, өтінім жіберіңіз.','file',navBtn('Бос орындарға оралу','/catalog','search')));
@@ -959,13 +967,14 @@ function candidateIntent(action) {
   return true;
 }
 function applyDialog(job) {
-  dialog('Бос орынға өтінім', `<form class="form" data-form="apply" data-id="${escape(job.id)}">
-    <details class="resume-fields"><summary>Жіберілетін түйіндемені көру</summary>
+  dialog(job.demoListing ? 'Сынақ өтінімі' : 'Бос орынға өтінім', `<form class="form" data-form="apply" data-id="${escape(job.id)}">
+    ${job.demoListing ? `<p class="banner-note">${demoApplicationNotice}</p>` : ''}
+    <details class="resume-fields"><summary>Түйіндемені көру</summary>
       ${resumeView({...state.user.resume,name:state.user.name,headline:state.user.headline,skills:state.user.skills})}
       <div class="spaced">${textLink('/cabinet/profile','Профильді өңдеу','arrow')}</div>
     </details>
-    ${textArea('Жұмыс берушіге хабарлама','note','','maxlength="1500"')}
-    <p class="form-note">Өтінімді хабарламасыз жіберуге болады.</p>${formError()}${submit('Өтінім жіберу','arrow')}</form>`, { caption:escape(job.title) });
+    ${textArea(job.demoListing ? 'Сынақ хабарламасы' : 'Жұмыс берушіге хабарлама','note','','maxlength="1500"')}
+    <p class="form-note">Хабарлама жазу міндетті емес.</p>${formError()}${submit('Өтінім жіберу','arrow')}</form>`, { caption:escape(job.title) });
 }
 function interviewDialog(job) {
   const core = escape(job.skills.split(',')[0].trim());
@@ -1231,10 +1240,10 @@ async function submitForm(form, data) {
     await render(false, true);
     jobAudit(result.job, result);
   } else if (name === 'apply') {
-    await api('/jobs/' + id + '/apply', data);
+    const { application } = await api('/jobs/' + id + '/apply', data);
     $('#dialog').close();
     await render(false, true);
-    notify('Өтінім жіберілді.');
+    notify(application.demoListing ? 'Сынақ өтінімі сақталды.' : 'Өтінім жіберілді.');
   } else if (name === 'interview') {
     const result = await api('/jobs/' + id + '/interview', { answers:[data.answer1,data.answer2,data.answer3] });
     dialog('Сұхбат нәтижесі', `<div class="stack"><div class="stat"><small>Сынақ бағасы</small>
